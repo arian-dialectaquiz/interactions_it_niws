@@ -1,10 +1,12 @@
 """
-figv6_03_plot.py  (full_v5/new_figures)
+figv6_03_plot.py 
 ---------------------------------------
 Figure 3 of v6. The work of the tidal strain on the wake and the loss of the tide.
 
   (a) tidal strain work accumulated over the work window (25 km smoothing)
       with the gain of the wake contoured and the contour of exact resonance
+      (the isobaths are drawn and named in the caption, and the critical
+      latitude is left to Figure 1, so the legend keeps three entries)
   (b) the budget of the gain over the footprint through time (the large terms
       above and the three works of the tide below at their own scale)
   (c) cumulative tidal strain work on the wake with the tide and on the wake
@@ -13,8 +15,14 @@ Figure 3 of v6. The work of the tidal strain on the wake and the loss of the tid
   (d) the tide side through time (the work on the wake and the loss of the
       tide accumulated) with the standing deficit of the semidiurnal band and
       its null
-  (e) the works by group (block means with 5 to 95% block-bootstrap
-      intervals) with the bilinearity slope
+  (e) the works over the footprint, below resonance and above resonance
+      (block means with 5 to 95% block-bootstrap intervals) with the
+      bilinearity slope. The footprint row carries the totals of the budget
+      (the work of the tide, of the storm-made motion and of the kinematic
+      pairing). The three works differ by texture as well as by colour
+      (plain, white dots and black diagonals). The central and northern slopes are
+      computed and printed for the table of the Supplementary Material and
+      are not drawn
 
 Reads fig3_out/fig3_strain.nc fig6_out/fig6_budget.nc fig2_out/fig2_wake.nc
 of v5 and the region maps.
@@ -48,6 +56,8 @@ SMOOTH_H = int(ds.attrs['smooth_h'])
 HAVE_W = bool(int(ds.attrs['have_w']))
 t = pd.to_datetime(ds.time.values)
 rng = np.random.default_rng(7)
+rng_foot = np.random.default_rng(11)        # its own generator for the footprint row of (e), so the bands of
+                                            # the four groups keep the draws they had before the row was added
 SECTOR_NAMES = [str(x) for x in f2.sector.values]
 sector_code = f2.sector_code.values
 foot = ds.foot.values.astype(bool)
@@ -98,12 +108,12 @@ ax_a.contour(lon_r, lat_r, G, levels=[glev, 3*glev], colors='black', linestyles=
              zorder=4, transform=ccrs.PlateCarree())
 ax_a.contour(lon_r, lat_r, G, levels=[-glev], colors='black', linestyles='dashed', linewidths=0.7, zorder=4,
              transform=ccrs.PlateCarree())
-map_lines(ax_a, lon_r, lat_r, ocean_r, h_r, dc=rg.dc_FULL_wake.values)
+map_lines(ax_a, lon_r, lat_r, ocean_r, h_r, dc=rg.dc_FULL_wake.values, crit=False)     # isobaths and exact resonance
 geo_axes(ax_a, 'a')
 map_legend(ax_a, [Line2D([0], [0], color='black', linestyle='solid', linewidth=0.9,
                          label=f'gain {glev:g} and {3*glev:g} kJ m$^{{-2}}$'),
                   Line2D([0], [0], color='black', linestyle='dashed', linewidth=0.7, label=f'loss {glev:g}')]
-           + map_handles())
+           + map_handles()[:1])              # of the shared handles only exact resonance (the caption names the isobaths)
 inset_colourbar(ax_a, cmap, norm, r'tidal strain work (kJ m$^{-2}$)', extend=ext_a,
                 ticks=[-lim, -lim/2, 0.0, lim/2, lim])
 
@@ -194,7 +204,7 @@ date_axis(ax_d, 4)
 line_axes(ax_d)
 ps.panel(ax_d, 'd')
 ax_d.set_title(f'loss over work {tide_side["minus_T_over_P"]:.2f}' + '\n'
-               + f'deficit over loss rate {tide_side["tau_days"]:.1f} d', **STAT_KW)
+               + f'deficit over work rate {tide_side["tau_days"]:.1f} d', **STAT_KW)
 ax_d.legend(handles=[Line2D([0], [0], color='black', linewidth=1.6, label='work on the wake'),
                      Line2D([0], [0], color=ps.RUN_COLOUR['TIDE'], linewidth=1.8, label='loss of the tide'),
                      Line2D([0], [0], color=ps.RUN_COLOUR['TIDE'], linestyle='--', linewidth=1.4,
@@ -204,29 +214,44 @@ ax_d.legend(handles=[Line2D([0], [0], color='black', linewidth=1.6, label='work 
             handlelength=2.6)
 
 # --------------------------------------------------------------------------
-# (e) the works by group
+# (e) the works over the footprint and by group
 # --------------------------------------------------------------------------
+FOOT_ROW = 'footprint'                       # the total, drawn above the groups and set apart by a dotted line
+SHOWN = [FOOT_ROW, 'below\nresonance', 'above\nresonance']       # rows drawn, top to bottom
+BAR_H = 0.24
 work_it_map = ds.Pint_sig_it.values + ds.Pint_del_it.values + (ds.Pint_z_it.values if HAVE_W else 0.0)
 sm_map = ds.Pint_sig_sm.values + ds.Pint_del_sm.values + (ds.Pint_z_sm.values if HAVE_W else 0.0)
-GROUPS = [('below\nresonance', foot & (dc_s < 0)), ('above\nresonance', foot & (dc_s > 0)),
+GROUPS = [(FOOT_ROW, foot),
+          ('below\nresonance', foot & (dc_s < 0)), ('above\nresonance', foot & (dc_s > 0)),
           ('central\nslope', slope_s & (sector_code == SECTOR_NAMES.index('Central'))),
           ('northern\nslope', slope_s & (sector_code == SECTOR_NAMES.index('North')))]
-WORKS = [('tide', work_it_map, 'black'),
-         ('storm-made motion', sm_map, TERM['sm']['colour']),
-         ('kinematic pairing', ds.Pint_sig_kin.values, WAKE['without']['colour'])]
-ypos = np.arange(len(GROUPS))[::-1].astype(float)
+# name, map, colour, texture and colour of the texture. The texture tells the three works apart without the colour
+# (plain for the tide, white dots for the storm-made motion, black diagonals for the kinematic pairing, which keeps
+# the hatching the wake without the tide has in (c))
+WORKS = [('tide', work_it_map, 'black', None, 'black'),
+         ('storm-made motion', sm_map, TERM['sm']['colour'], '....', 'white'),
+         ('kinematic pairing', ds.Pint_sig_kin.values, WAKE['without']['colour'], '////', 'black')]
+ypos = np.arange(len(SHOWN))[::-1].astype(float)
 offs = np.linspace(0.26, -0.26, len(WORKS))
-for (wname, wmap, colour), off in zip(WORKS, offs):
-    for j, (gname, gmask) in enumerate(GROUPS):
-        est, lo, hi = block_mean_band(wmap, gmask, area_s, blk_s, rng)
+# every group is still computed, in the order it had, so the intervals of the rows drawn keep their draws. All the
+# values are printed, and the central and northern slopes go from here to the table of the Supplementary Material
+for (wname, wmap, colour, hatch, hatch_colour), off in zip(WORKS, offs):
+    for gname, gmask in GROUPS:
+        est, lo, hi = block_mean_band(wmap, gmask, area_s, blk_s, rng_foot if gname == FOOT_ROW else rng)
+        print(f'(e) {gname.replace(chr(10), " "):16s} {wname:18s} {est:8.1f} J m-2  [{lo:.1f}, {hi:.1f}]')
+        if gname not in SHOWN:
+            continue
+        y = ypos[SHOWN.index(gname)] + off
         if np.isfinite(lo):
-            ax_e.barh(ypos[j] + off, (hi - lo)/1e3, left=lo/1e3, height=0.24, color=colour, alpha=0.22,
-                      edgecolor='none', zorder=1)
+            ax_e.barh(y, (hi - lo)/1e3, left=lo/1e3, height=BAR_H, color=colour, alpha=0.22, edgecolor='none',
+                      zorder=1)
         if np.isfinite(est):
-            ax_e.barh(ypos[j] + off, est/1e3, height=0.24, color=colour, edgecolor='none', zorder=3)
+            ax_e.barh(y, est/1e3, height=BAR_H, facecolor=colour, edgecolor=hatch_colour, linewidth=0.0, hatch=hatch,
+                      zorder=3)                                  # the edge colour is the colour of the texture
 ax_e.axvline(0.0, color='black', linewidth=0.7, zorder=2)
+ax_e.axhline(ypos[0] - 0.5, color='gray', linestyle='dotted', linewidth=0.8, zorder=2)     # total above, groups below
 ax_e.set_yticks(ypos)
-ax_e.set_yticklabels([g for g, _ in GROUPS], fontsize=10.5)
+ax_e.set_yticklabels(SHOWN, fontsize=10.5)
 ax_e.set_xlabel(r'work over the window (kJ m$^{-2}$)')
 xl = max(abs(v) for v in ax_e.get_xlim())
 ax_e.set_xlim(-xl, xl)
@@ -236,9 +261,11 @@ ps.panel(ax_e, 'e', x=0.955)
 if 'bil_slope' in stats:
     ax_e.set_title(f'bilinearity slope {stats["bil_slope"]:.2f}' + '\n' + f'({stats["bil_lo"]:.2f} to {stats["bil_hi"]:.2f})',
                    **STAT_KW)
-ax_e.legend(handles=[Patch(facecolor=colour, label=wname) for wname, _, colour in WORKS]
+ax_e.legend(handles=[Patch(facecolor=colour, edgecolor=hatch_colour, linewidth=0.0, hatch=hatch, label=wname)
+                     for wname, _, colour, hatch, hatch_colour in WORKS]
             + [Patch(facecolor='gray', alpha=0.3, edgecolor='none', label='5 to 95% of blocks')],
-            loc='upper center', bbox_to_anchor=(0.5, -0.22), ncol=1, frameon=False, columnspacing=1.4)
+            loc='upper center', bbox_to_anchor=(0.5, -0.22), ncol=1, frameon=False, columnspacing=1.4,
+            handlelength=2.8, handleheight=1.15)                 # handles large enough to show the texture
 
 fig.savefig(OUT + 'figv6_3_strain.png', dpi=300)
 print('saved', OUT + 'figv6_3_strain.png')
