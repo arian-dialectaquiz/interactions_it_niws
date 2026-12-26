@@ -1,5 +1,5 @@
 """
-fig_01_plot.py  (full_v5, revision 4)
+fig_01_plot.py 
 -------------------------------------
 Figure 1. The region, the model grids, the storm, the tide and the places on
 the slope where near-inertial waves at half the tidal frequency can propagate.
@@ -12,10 +12,24 @@ four panels that read as one story.
       and the best track, with the nesting of the 1 km grid in the 3 km grid
       in an inset placed in the empty corner of the frame
   (b) the detuning of the joint experiment in the storm window
-  (c) the share of the slope with negative detuning by latitude in the three
-      windows, on the latitude axis of the maps
-  (d) the semidiurnal envelope, the wind stress over the southern slope and
-      the three windows
+  (c) the fraction of the slope with negative detuning by latitude in the
+      three windows, on the latitude axis of the maps
+  (d) the semidiurnal envelope (72 h low pass only), the wind stress over the
+      southern slope and the three windows
+
+Revision 5. In (b) the area where the vorticity exceeds half the planetary
+vorticity is marked by a yellow outline and yellow dots, both edged in black so
+they read on the red, the blue and the white of the detuning, in place of the
+thin grey hatching. In (c) "share" became "fraction". In (d) the hourly
+envelope is gone and the lines and markers that remain are heavier.
+
+Revision 6. Panel (b) no longer repeats the moorings of (a). The two isobaths
+are heavier and carry a white halo in (a) and in (b), so they stand out on the
+colours of the bathymetry and of the detuning. In (c) the dotted line of the wake window is heavier and its dots
+are closer together.
+
+Revision 7. In (a) the southern sector carries "(footprint)" under its name,
+so the map shows the region the text calls the footprint.
 
 The maps keep their geographic proportions, the colourbars sit on the
 continent at the top left with their title below, the legends sit offshore in
@@ -40,7 +54,6 @@ import matplotlib.dates as mdates
 import matplotlib.patheffects as pe
 from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 import cartopy
 import cartopy.crs as ccrs
 from cartopy.mpl.gridliner import LONGITUDE_FORMATTER, LATITUDE_FORMATTER
@@ -81,6 +94,14 @@ INSET_BOX = [0.640, 0.012, 0.345, 0.262]     # x0 y0 width height of the nesting
                                              # top stays under the best track east of the domain
 INSET_PAD = 0.3                              # degrees of margin around the 3 km grid in the inset
 DC_LIM = 8.0                 # 1e-3 cph
+STRAIN_COLOUR = 'yellow'     # outline and dots of the area with |zeta/2f| above the limit in (b)
+STIPPLE_STEP = 6             # one dot every STIPPLE_STEP cells of the 3 km grid of the data
+STIPPLE_SIZE = 5.0           # area of a dot in points squared
+D_YLIM = None                # limits of the envelope axis of (d). None runs from zero to above the maximum
+ISOBATH_LW = 1.3             # line width of the two isobaths in (a) and (b), drawn over a white halo
+FOOT_SECTOR = 'South'        # the sector the text calls the footprint, named as in REGION_ETA
+FOOT_NOTE = '(footprint)'    # written under the name of that sector in (a)
+FOOT_NOTE_DROP = 7.0         # points from the centre of the sector name down to the top of the note
 CBAR_BOX = [0.115, 0.935, 0.45, 0.028]
 
 MOOR_STYLE = {'A': dict(marker='*', color='darkgoldenrod', ms=12),
@@ -148,6 +169,13 @@ def inset_colourbar(ax, cmap, norm, title, extend, ticks=None):
 
 
 HALO = [pe.Stroke(linewidth=2.2, foreground='white'), pe.Normal()]
+DARK_EDGE = [pe.Stroke(linewidth=2.4, foreground='black'), pe.Normal()]
+ISOBATH_HALO = [pe.Stroke(linewidth=ISOBATH_LW + 1.6, foreground='white'), pe.Normal()]
+
+
+def contour_artists(cs):
+    """The artists of a contour set, in old and in new matplotlib."""
+    return [cs] if isinstance(cs, mpl.collections.Collection) else list(cs.collections)
 
 
 def add_moorings(ax, letters=False):
@@ -183,8 +211,10 @@ h_ocean = np.where(mask_r == 1, h_r, np.nan)
 ax_a.pcolormesh(lon_r, lat_r, h_ocean, cmap=cmap_h, norm=norm_h, shading='auto', zorder=0,
                 rasterized=True, transform=ccrs.PlateCarree())
 for lev, col, ls, _ in ISOBATHS:
-    ax_a.contour(lon_r, lat_r, h_ocean, levels=[lev], colors=col, linestyles=ls,
-                 linewidths=0.6, zorder=3, transform=ccrs.PlateCarree())
+    cs_h = ax_a.contour(lon_r, lat_r, h_ocean, levels=[lev], colors=col, linestyles=ls,
+                        linewidths=ISOBATH_LW, zorder=3, transform=ccrs.PlateCarree())
+    for art in contour_artists(cs_h):
+        art.set_path_effects(ISOBATH_HALO)
 geo_axes(ax_a, 'a')
 nrow = lon_r.shape[0]
 for name, (lo, hi) in REGION_ETA.items():
@@ -197,6 +227,11 @@ for name, (lo, hi) in REGION_ETA.items():
         c = cols[int(0.70*(cols.size - 1))]
         ax_a.text(lon_r[r, c], lat_r[r, c], name, fontsize=11.2, ha='center', va='center', color='dimgray',
                   zorder=14, path_effects=HALO, transform=ccrs.PlateCarree())
+        if name == FOOT_SECTOR:              # the sector name stays where it was and the note hangs under it. The
+            # map is in PlateCarree, so its data coordinates are longitude and latitude
+            ax_a.annotate(FOOT_NOTE, xy=(lon_r[r, c], lat_r[r, c]), xycoords='data',
+                          xytext=(0.0, -FOOT_NOTE_DROP), textcoords='offset points', fontsize=9.8, ha='center',
+                          va='top', color='dimgray', zorder=14, path_effects=HALO, annotation_clip=False)
 for name, (la, lo) in LANDMARKS.items():
     ax_a.plot(lo, la, marker='D', color='black', markersize=4, linestyle='none', zorder=13,
               transform=ccrs.PlateCarree())
@@ -214,7 +249,7 @@ inset_colourbar(ax_a, cmap_h, norm_h, 'depth (m)', extend_for(h_ocean, 0.0, 2800
 hand_a = [Line2D([0], [0], marker=mk, color=col, linestyle='none', markersize=5,
                  markeredgecolor='black', markeredgewidth=0.4, label=lab)
           for typ, (col, mk, lab) in TRACK_STYLE.items() if (track['type'] == typ).any()]
-hand_a += [Line2D([0], [0], linestyle=ls, color=col, linewidth=1, label=lab)
+hand_a += [Line2D([0], [0], linestyle=ls, color=col, linewidth=ISOBATH_LW, label=lab)
            for lev, col, ls, lab in ISOBATHS]
 hand_a += [Line2D([0], [0], linestyle='none', marker='D', color='black', markersize=4, label='landmark')]
 leg_a = ax_a.legend(handles=hand_a, loc='upper center', bbox_to_anchor=(0.5, -0.065), ncol=3, fontsize=10,
@@ -261,40 +296,52 @@ ax_b.contour(lon_b, lat_b, dc, levels=[0.0], colors='black', linewidths=1.0, zor
              transform=ccrs.PlateCarree())
 ax_b.plot(LON_LIM, [LAT_CRIT, LAT_CRIT], color='black', linestyle='dashed', linewidth=1.0,
           zorder=6, transform=ccrs.PlateCarree())
-strained = (np.abs(0.5*zf) > ds.attrs['rossby_limit']).astype(float)
-ax_b.contourf(lon_b, lat_b, strained, levels=[0.5, 1.5], colors='none', hatches=['///'],
-              zorder=4, transform=ccrs.PlateCarree())
+# the area where the vorticity exceeds half the planetary vorticity. A yellow outline and
+# yellow dots, both edged in black, read on the red, the blue and the white of the map
+strained = (np.abs(0.5*zf) > ds.attrs['rossby_limit']) & ds.ocean.values.astype(bool)
+cs_s = ax_b.contour(lon_b, lat_b, strained.astype(float), levels=[0.5], colors=STRAIN_COLOUR,
+                    linewidths=1.2, zorder=7, transform=ccrs.PlateCarree())
+for art in contour_artists(cs_s):
+    art.set_path_effects(DARK_EDGE)
+lon2, lat2 = (lon_b, lat_b) if lon_b.ndim == 2 else np.meshgrid(lon_b, lat_b)
+jj, ii = np.where(strained)
+row = jj//STIPPLE_STEP
+keep = (jj % STIPPLE_STEP == 0) & ((ii + (row % 2)*(STIPPLE_STEP//2)) % STIPPLE_STEP == 0)   # staggered rows
+ax_b.scatter(lon2[jj[keep], ii[keep]], lat2[jj[keep], ii[keep]], s=STIPPLE_SIZE, c=STRAIN_COLOUR,
+             edgecolors='black', linewidths=0.4, zorder=8, transform=ccrs.PlateCarree())
 for lev, col, ls, _ in ISOBATHS:
-    ax_b.contour(lon_b, lat_b, np.where(ds.ocean.values, h_b, np.nan), levels=[lev],
-                 colors=col, linestyles=ls, linewidths=0.5, zorder=3,
-                 transform=ccrs.PlateCarree())
+    cs_h = ax_b.contour(lon_b, lat_b, np.where(ds.ocean.values, h_b, np.nan), levels=[lev],
+                        colors=col, linestyles=ls, linewidths=ISOBATH_LW, zorder=5,
+                        transform=ccrs.PlateCarree())
+    for art in contour_artists(cs_h):
+        art.set_path_effects(ISOBATH_HALO)
 geo_axes(ax_b, 'b', left_labels=False)
-add_moorings(ax_b)
 t0, t1 = EPOCHS[MAP_EPOCH]
 inset_colourbar(ax_b, cmap_dc, norm_dc,
                 r'$\Delta_c$ ' + f'{int(t0[8:10])} to {int(t1[8:10])} March' + r' ($10^{-3}$ cph)',
                 extend_for(dc, -DC_LIM, DC_LIM), ticks=[-DC_LIM, -DC_LIM/2, 0, DC_LIM/2, DC_LIM])
 hand_b = [Line2D([0], [0], color='black', linestyle='solid', linewidth=1.0, label=r'$\Delta_c = 0$'),
           Line2D([0], [0], color='black', linestyle='dashed', linewidth=1.0, label=r'$28.8^{\circ}$S'),
-          Patch(facecolor='white', edgecolor='dimgray', hatch='///', label=r'$|\zeta/2f| > 0.25$'),
-          Line2D([0], [0], linestyle='none', marker='o', color='dimgray', markersize=5, markeredgecolor='black',
-                 markeredgewidth=0.5, label='moorings A to F')]
-hand_b += [Line2D([0], [0], linestyle=ls, color=col, linewidth=0.8, label=lab) for lev, col, ls, lab in ISOBATHS]
+          Line2D([0], [0], linestyle='none', marker='o', markerfacecolor=STRAIN_COLOUR, markeredgecolor='black',
+                 markeredgewidth=0.6, markersize=5.5, label=r'$|\zeta/2f| > 0.25$')]
+hand_b += [Line2D([0], [0], linestyle=ls, color=col, linewidth=ISOBATH_LW, label=lab) for lev, col, ls, lab in ISOBATHS]
 ax_b.legend(handles=hand_b, loc='lower right', bbox_to_anchor=(0.985, 0.015), ncol=2,
             fontsize=9.1, frameon=True, framealpha=0.92, facecolor='white', edgecolor='none', borderpad=0.4,
             labelspacing=0.3, columnspacing=0.9, handlelength=1.8, handletextpad=0.4)
 
 # --------------------------------------------------------------------------
-# (c) where the slope is open to the subharmonic, by latitude and window
+# (c) the fraction of the slope open to the subharmonic, by latitude and window
 # --------------------------------------------------------------------------
 lat_bin = ds.lat_bin.values
-WIN_LINE = {'T1': ('steelblue', 'dashed'), 'T2': ('firebrick', 'solid'),
-            'T3': ('darkgoldenrod', 'dotted')}
+# colour, line style and width of each window. The dots of the wake window are closer together
+# and its line heavier, so it reads as well as the other two
+WIN_LINE = {'T1': ('steelblue', 'dashed', 1.6), 'T2': ('firebrick', 'solid', 1.6),
+            'T3': ('darkgoldenrod', (0, (1, 0.7)), 2.8)}
 ax_c.plot(ds.free_plan.values, lat_bin, color='darkgray', linestyle='solid', linewidth=3.0,
           alpha=0.6, drawstyle='steps-mid', label='planetary', zorder=1)
-for ep, (col, ls) in WIN_LINE.items():
+for ep, (col, ls, lw) in WIN_LINE.items():
     ax_c.plot(ds.free_prof.sel(run='FULL', epoch=ep).values, lat_bin, color=col, linestyle=ls,
-              linewidth=1.5, label=ps.WINDOW_LABEL[ep], zorder=3)
+              linewidth=lw, label=ps.WINDOW_LABEL[ep], zorder=4 if ep == 'T3' else 3)
 ax_c.axhline(LAT_CRIT, color='black', linestyle='dashed', linewidth=0.9)
 ax_c.set_ylim(LAT_LIM)
 ax_c.set_xlim(-0.02, 1.02)
@@ -303,12 +350,12 @@ ax_c.set_yticks([-31.5, -30.0, -28.5, -27.0, -25.5, -24.0, -22.5])
 ax_c.yaxis.tick_right()
 ax_c.yaxis.set_major_formatter(LATITUDE_FORMATTER)
 ax_c.tick_params(axis='y', labelsize=11.2, labelcolor='dimgray')
-ax_c.set_xlabel('share of the slope\nwith ' + r'$\Delta_c < 0$', fontsize=11.2)
+ax_c.set_xlabel('fraction of the slope\nwith ' + r'$\Delta_c < 0$', fontsize=11.2)
 ax_c.grid(True, linestyle=':', alpha=0.4)
 ps.panel(ax_c, 'c')
 ax_c.spines[['top']].set_visible(False)
 ax_c.legend(loc='upper center', bbox_to_anchor=(0.5, -0.22), ncol=2, fontsize=9.8, frameon=False,
-            columnspacing=1.0, handlelength=2.0)
+            columnspacing=1.0, handlelength=2.4)
 
 # --------------------------------------------------------------------------
 # (d) the tide and the storm in time
@@ -320,23 +367,22 @@ for ep, (a0, a1) in EPOCHS.items():
     ax_d.text(pd.Timestamp(a0) + (pd.Timestamp(a1) - pd.Timestamp(a0))/2, 1.02,
               ps.WINDOW_LABEL[ep], transform=ax_d.get_xaxis_transform(), ha='center',
               va='bottom', fontsize=11.2, color='dimgray')
-ax_d.plot(t, ds.env.values, color='lightsteelblue', linestyle='solid', linewidth=0.8, zorder=2)
 ax_d.plot(t, ds.env_smooth.values, color=ps.RUN_COLOUR['TIDE'], linestyle='solid',
-          linewidth=1.8, label='semidiurnal envelope', zorder=3)
+          linewidth=2.4, label='semidiurnal envelope', zorder=3)
 tn = mdates.date2num(t)
 for key, marker, name in (('t_spring', '^', 'spring'), ('t_neap', 'v', 'neap')):
     tt = pd.to_datetime([s for s in ds.attrs[key].split(',') if s])
     if len(tt):
         ax_d.plot(tt, np.interp(mdates.date2num(tt), tn, ds.env_smooth.values), linestyle='none',
-                  marker=marker, markersize=6.5, markerfacecolor='white', zorder=4,
-                  markeredgecolor=ps.RUN_COLOUR['TIDE'], markeredgewidth=1.2, label=name)
-ax_d.set_ylim(0.0, 1.15*float(np.nanmax(ds.env.values)))
+                  marker=marker, markersize=9.0, markerfacecolor='white', zorder=4,
+                  markeredgecolor=ps.RUN_COLOUR['TIDE'], markeredgewidth=1.6, label=name)
+ax_d.set_ylim((0.0, 1.15*float(np.nanmax(ds.env_smooth.values))) if D_YLIM is None else D_YLIM)
 ax_d.set_ylabel('semidiurnal\namplitude (m)')
-ax_d.axvline(LANDFALL, color='black', linestyle='solid', linewidth=1.0, label='landfall')
+ax_d.axvline(LANDFALL, color='black', linestyle='solid', linewidth=1.4, label='landfall')
 if T_OFF is not None:
-    ax_d.axvline(T_OFF, color='black', linestyle='dotted', linewidth=1.3, label='wind stops')
+    ax_d.axvline(T_OFF, color='black', linestyle='dotted', linewidth=2.0, label='wind subsides')
 ax_tau = ax_d.twinx()
-ax_tau.plot(t, ds.tau_foot_FULL.values, color='black', linestyle='dashdot', linewidth=0.9,
+ax_tau.plot(t, ds.tau_foot_FULL.values, color='black', linestyle='dashdot', linewidth=1.5,
             label='wind stress over the southern slope')
 ax_tau.set_yscale('log')
 ax_tau.set_ylim(5e-3, 5.0)
